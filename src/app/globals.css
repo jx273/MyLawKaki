@@ -1,0 +1,139 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #f6f4ee;
+  --surface: #ffffff;
+  --fg: #12161d;
+  --muted: #5f6673;
+  --border: #e3dfd4;
+  --accent: #1b3a5c;
+  --accent-fg: #ffffff;
+  --accent-soft: #e8eef6;
+  --user: #eeebe3;
+  --gold: #a8803a;
+  --gold-soft: #f3ead8;
+  --warn: #8a5a00;
+  --warn-soft: #fbefd5;
+  --bad: #a3261f;
+  --bad-soft: #fbe4e1;
+  --shadow: 0 1px 2px rgba(18, 22, 29, 0.04), 0 8px 24px -12px rgba(18, 22, 29, 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0d1015;
+    --surface: #151a21;
+    --fg: #eceae4;
+    --muted: #99a0ac;
+    --border: #262c36;
+    --accent: #8db1e0;
+    --accent-fg: #0a1220;
+    --accent-soft: #182333;
+    --user: #1c222b;
+    --gold: #d4ad63;
+    --gold-soft: #2a2417;
+    --warn: #e8c070;
+    --warn-soft: #2a2416;
+    --bad: #f0928b;
+    --bad-soft: #2f1a19;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+  }
+}
+
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-user: var(--user);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --shadow-card: var(--shadow);
+  --font-sans: var(--font-geist-sans);
+  --font-display: var(--font-newsreader);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-feature-settings: "ss01", "cv11";
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  overscroll-behavior-y: none;
+}
+
+button {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 0.25; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes sheet-up {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@keyframes slide-in {
+  from { transform: translateX(-24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; }
+}
+
+.font-display { letter-spacing: -0.015em; font-optical-sizing: auto; }
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+button, a, input, textarea { transition: background-color .15s, border-color .15s, color .15s, box-shadow .15s, opacity .15s, transform .15s; }
+button:active:not(:disabled) { transform: scale(0.985); }
+
+::selection { background: var(--accent-soft); }
