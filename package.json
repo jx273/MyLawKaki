@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node tests/journey.mjs && node tests/credit.mjs && node tests/boundary.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.78.0",
@@ -21,6 +23,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "playwright": "^1.66.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

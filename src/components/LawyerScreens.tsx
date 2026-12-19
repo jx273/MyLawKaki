@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { appointmentLabel, isConfirmed } from "@/lib/appointments";
+import { appointmentLabel, roomStartsAt, isConfirmed } from "@/lib/appointments";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { useDirectory } from "@/lib/directory";
@@ -29,7 +29,7 @@ export function Calendar({ onOpen }: { onOpen: (id: string) => void }) {
     setNewSlot("");
     setSlotError("");
   };
-  const sessions = mine.filter((c) => c.at && isConfirmed(c)).sort((a, b) => a.at! - b.at!);
+  const sessions = mine.filter((c) => c.at && isConfirmed(c)).sort((a, b) => roomStartsAt(a)! - roomStartsAt(b)!);
   const ALL = ["Today 7:30 PM", "Tomorrow 10:00 AM", "Tomorrow 3:00 PM", "Thu 11:30 AM", "Fri 9:00 AM", "Fri 2:00 PM", "Sat 10:00 AM"];
   const toggle = (s: string) => rec && upsert({ ...rec, slots: rec.slots.includes(s) ? rec.slots.filter((x) => x !== s) : [...rec.slots, s] });
   return (
@@ -45,7 +45,7 @@ export function Calendar({ onOpen }: { onOpen: (id: string) => void }) {
                 <li key={consult.id}>
                   <button onClick={() => onOpen(consult.id)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-line p-3 text-left text-sm hover:border-accent">
                     <span className="font-medium">{consult.anonymous ? t("Anonymous Client") : consult.client?.name ?? t("Client")}</span>
-                    <span className="text-muted">{appointmentLabel(consult.at!, locale)} · MYT</span>
+                    <span className="text-muted">{appointmentLabel(roomStartsAt(consult)!, locale)} · MYT</span>
                   </button>
                 </li>
               ))}

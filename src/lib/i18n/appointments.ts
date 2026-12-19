@@ -1,6 +1,23 @@
 import type { Dict } from "./types";
 
 const rows: [string, string, string][] = [
+  ["Document library", "Pustaka dokumen", "文档库"],
+  ["{n} selected", "{n} dipilih", "已选 {n} 份"],
+  ["Chat is free. A video consultation does not appoint the lawyer to represent you.", "Sembang adalah percuma. Konsultasi video tidak melantik peguam sebagai wakil anda.", "文字沟通免费。预约视频咨询不代表正式委托律师代理。"],
+  ["Exchange a message each before offering video.", "Kedua-dua pihak perlu menghantar mesej sebelum tawaran video.", "双方各发送一条消息后，律师可提供视频咨询。"],
+  ["Discuss your case here. Booking opens if the lawyer offers a paid video consultation.", "Bincangkan kes anda di sini. Tempahan dibuka jika peguam menawarkan konsultasi video berbayar.", "先在这里沟通。律师同意提供付费视频咨询后，你才可以预约。"],
+  ["Offer paid video consultation", "Tawarkan konsultasi video berbayar", "同意提供付费视频咨询"],
+  ["Withdraw video offer", "Tarik balik tawaran video", "撤回视频咨询邀请"],
+  ["Video offered", "Video ditawarkan", "已邀请预约视频"],
+  ["Free chat only", "Sembang percuma sahaja", "仅免费文字沟通"],
+  ["Review the fee and choose a time in My cases. Text chat stays free.", "Semak yuran dan pilih masa di Kes saya. Sembang teks kekal percuma.", "可在“我的案件”查看费用并选择时间。文字沟通仍然免费。"],
+  ["The lawyer is available by text only.", "Peguam hanya tersedia melalui teks.", "律师目前仅提供文字沟通。"],
+  ["Booking is unavailable. No payment was taken.", "Tempahan tidak tersedia. Tiada bayaran dikenakan.", "暂时无法预约，未扣款。"],
+  ["Lawyer unavailable", "Peguam tidak tersedia", "律师暂不可用"],
+  ["Cancel this video appointment and return one credit?", "Batalkan janji temu video ini dan pulangkan satu kredit?", "取消本次视频预约并退回一次咨询额度？"],
+  ["Share {value} with {name}? This cannot be undone.", "Kongsi {value} dengan {name}? Tindakan ini tidak boleh dibatalkan.", "确定将“{value}”分享给 {name} 吗？此操作无法撤回。"],
+  ["This list includes files from all your cases. Original files are not masked.", "Senarai ini merangkumi fail daripada semua kes anda. Maklumat dalam fail asal tidak disamarkan.", "这里列出所有案件的文件。原件内的个人资料不会被遮盖。"],
+  ["The case or recipient list has changed. Go back and check your selection.", "Kes atau senarai penerima telah berubah. Kembali dan semak pilihan anda.", "案件或收件人已变更，请返回并核对选择。"],
   ["Your video appointment was refunded.", "Bayaran janji temu video anda dipulangkan.", "你的视频预约已退款。"],
   ["Settlement pending", "Penyelesaian belum layak", "待结算"],
   ["Settlement eligible", "Layak untuk penyelesaian", "符合结算条件"],

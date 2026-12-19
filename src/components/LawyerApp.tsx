@@ -1,6 +1,7 @@
 "use client";
 
-import { appointmentLabel, availableTimes, isConfirmed, isFunded, roomStartsAt, SESSION_MS, slotIsFree, withBookingLock } from "@/lib/appointments";
+import { rm } from "@/lib/payments";
+import { appointmentLabel, availableTimes, canBookScreening, hasDiscussed, isFreeChat, isConfirmed, isFunded, roomStartsAt, SESSION_MS, slotIsFree, withBookingLock } from "@/lib/appointments";
 import { accountKey } from "@/lib/account-store";
 import { OriginalViewer } from "./OriginalViewer";
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +10,7 @@ import { Calendar } from "./LawyerScreens";
 import { useAuth } from "@/lib/auth";
 import { AREAS } from "@/lib/lawyers";
 import { maskCaseFile } from "@/lib/case";
-import { useDirectory } from "@/lib/directory";
+import { currentLawyer, useDirectory } from "@/lib/directory";
 import { readStored, useStored, type Consult, type LawyerMsg } from "@/lib/store";
 import type { PlanState } from "@/lib/plan";
 import { GatewaySheet } from "./GatewaySheet";
@@ -39,7 +40,7 @@ function StatusPill({ c }: { c: Consult }) {
   const s = statusOf(c);
   if (s === "withdrawn") return <Pill tone="plain">{t("Withdrawn")}</Pill>;
   if (s === "accepted" && c.applicationMode === "summary_first" && !c.approached) {
-    return <Pill tone="ok">{t("Available to chat")}</Pill>;
+    return <Pill tone="ok">{t(canBookScreening(c) ? "Video offered" : "Available to chat")}</Pill>;
   }
   return s === "pending" ? <Pill tone="wait">{t("New request")}</Pill> : s === "accepted" ? <Pill tone="ok">{t("In progress")}</Pill> : s === "done" ? <Pill tone="plain">{t("Completed")}</Pill> : <Pill tone="bad">{t("Declined")}</Pill>;
 }
@@ -94,7 +95,7 @@ function Consultations({ onOpen }: { onOpen: (id: string) => void }) {
                         {c.applicationMode === "summary_first" && <span className="rounded-full bg-user px-2 py-0.5 text-[10px] font-medium text-muted">{t("Summary review")}</span>}
                       </span>
                       <span className="block truncate text-xs text-muted">{t(c.caseTitle ?? c.topic ?? "Case")}</span>
-                      {isConfirmed(c) && c.at !== undefined && <span className="block text-xs text-muted">{appointmentLabel(c.at, locale)} · MYT</span>}
+                      {isConfirmed(c) && c.at !== undefined && <span className="block text-xs text-muted">{appointmentLabel(roomStartsAt(c)!, locale)} · MYT</span>}
                       {c.feedback && <span className="text-xs text-gold">{t("Private feedback")} · {c.feedback.stars}/5</span>}
                     </span>
                     <StatusPill c={c} />
@@ -188,7 +189,7 @@ function Desk({ id, onBack }: { id: string; onBack: () => void }) {
   };
   const accept = () => patch({
     status: "accepted", lawyerActive: true, screeningQuestion: undefined,
-    video: { lawyerComfortable: find(c.lawyerId)?.videoComfortable !== false },
+    video: { flowAcceptedByLawyer: false, lawyerComfortable: find(c.lawyerId)?.videoComfortable !== false },
   });
   const decline = (at: number) => {
     const changed = patch({ status: "declined", lawyerActive: true, slotHold: undefined, ...(c.payment ? { payment: { ...c.payment, status: "refunded" as const, refundedAt: at } } : {}) });
@@ -238,7 +239,20 @@ function Desk({ id, onBack }: { id: string; onBack: () => void }) {
     patch({ status: "done", completedAt: now, scheduleProposal: undefined });
   });
 
-  const comfortable = c.video?.lawyerComfortable !== false;
+  const offered = canBookScreening(c);
+  const allowVideo = find(c.lawyerId)?.videoComfortable !== false;
+  const offerVideo = (offer: boolean) => withBookingLock(() => {
+    const latest = readStored<Consult[]>("mlk-consults", []).find((item) => item.id === c.id);
+    const profile = currentLawyer(c.lawyerId);
+    if (!latest || !isFreeChat(latest) || !hasDiscussed(latest) || latest.lawyerId !== c.lawyerId) return;
+    if (offer && (profile?.status !== "verified" || profile.videoComfortable === false)) return;
+    if (!patch({ video: { flowAcceptedByLawyer: offer, lawyerComfortable: offer }, slotHold: undefined })) return;
+    if (latest.client?.email) pushNotif({
+      id: crypto.randomUUID(), to: latest.client.email, kind: "status",
+      title: offer ? "Video offered" : "Free chat only",
+      body: offer ? "Review the fee and choose a time in My cases. Text chat stays free." : "The lawyer is available by text only.",
+    });
+  });
   const delayMins = c.video?.delayMinutes ?? 0;
 
   return (
@@ -247,7 +261,7 @@ function Desk({ id, onBack }: { id: string; onBack: () => void }) {
       {viewer && <OriginalViewer doc={viewer} onClose={() => setViewerId(null)} />}
       <div className="flex flex-wrap items-center gap-2 border-y border-line bg-accent-soft px-4 py-2 text-xs text-accent">
         <StatusPill c={c} />
-        {shared && c.at !== undefined && <span>{appointmentLabel(c.at, locale)} · MYT</span>}
+        {shared && c.at !== undefined && <span>{appointmentLabel(roomStartsAt(c)!, locale)} · MYT</span>}
         <span className="inline-flex items-center gap-1">{inPerson ? <MapPin size={12} /> : shared && <Video size={12} />}{inPerson ? (c.locationNote || t("Location to discuss")) : shared && c.meetingMode === "video" ? t("30-min Video") : t("Text enquiry")}</span>
         {confirmed && <span>· RM {c.fee} {c.paidWith === "credit" ? t("(paid by plan credit)") : t("(paid)")}</span>}
         {c.anonymous && <span className="inline-flex items-center gap-1 rounded-full bg-gold-soft px-2 py-0.5 font-semibold text-gold"><Shield size={11} />{t("Anonymous")}</span>}
@@ -257,10 +271,17 @@ function Desk({ id, onBack }: { id: string; onBack: () => void }) {
 
       {c.status === "accepted" && (
         <div className="flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-2 text-xs">
-          {!confirmed && <label className="flex items-center gap-2">
-            <input type="checkbox" checked={comfortable} onChange={(event) => patch({ video: { lawyerComfortable: event.target.checked }, slotHold: undefined })} />
-            {t("Offer paid video appointments")}
-          </label>}
+          {isFreeChat(c) && <div className="flex flex-wrap items-center gap-2">
+            <span className="text-muted">{t("Chat is free. A video consultation does not appoint the lawyer to represent you.")}</span>
+            {!allowVideo ? <span>{t("Free chat only")}</span> : !hasDiscussed(c) ?
+              <span className="font-medium">{t("Exchange a message each before offering video.")}</span> : <>
+                <button className={BTN2} onClick={() => offerVideo(!offered)}>
+                  {t(offered ? "Withdraw video offer" : "Offer paid video consultation")}
+                </button>
+                {!offered && c.video?.lawyerComfortable !== false && <button className={BTN2} onClick={() => offerVideo(false)}>{t("Free chat only")}</button>}
+                {offered && <span>{t("Video offered")} · {rm(c.fee + c.serviceFee)}</span>}
+              </>}
+          </div>}
           {confirmed && c.meetingMode === "video" && <div className="flex items-center gap-2">
             <span>{t("Video delay")}</span>
             {[0, 5, 10, 15].map((minutes) => <button key={minutes} aria-pressed={delayMins === minutes} onClick={() => delayVideo(minutes)} className={`rounded-full border px-2 py-1 ${delayMins === minutes ? "border-accent bg-accent-soft" : "border-line"}`}>{minutes ? `+${minutes}m` : t("On time")}</button>)}

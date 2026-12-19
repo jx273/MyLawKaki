@@ -1,10 +1,7 @@
-/**
- * Client-side PII masking (Stage 1 of the PII mechanism in the report).
- * Rule-based detection for structured identifiers, plus two cautious patterns
- * for names and company names. Names and organisations are detected properly
- * by NER on the backend later. The placeholder map lives only in memory in the
- * browser session and is never stored or sent anywhere.
- */
+import type { CaseBrief } from "./case";
+
+// The browser keeps reversible mappings in memory for the current session.
+// Matching a pattern cannot guarantee anonymity in free text.
 export type PiiKind = "NRIC" | "PHONE" | "EMAIL" | "ACCOUNT" | "EMPLOYEE" | "EMPLOYER";
 
 export const KIND_LABEL: Record<PiiKind, string> = {
@@ -78,4 +75,31 @@ export function maskText(text: string, s: PiiSession): { masked: string; found: 
 
 export function restoreText(text: string, s: PiiSession): string {
   return text.replace(/\[(?:NRIC|PHONE|EMAIL|ACCOUNT|EMPLOYEE|EMPLOYER)_\d{3}\]/g, (t) => s.byToken.get(t) ?? t);
+}
+
+/** Apply identical privacy choices to the preview, clarification and subsequent chat. */
+export function maskForRecipient(
+  text: string,
+  user: { name: string; email: string } | null | undefined,
+  brief: CaseBrief | undefined,
+  anonymous = true,
+  hideWork = true,
+) {
+  const terms = [
+    user?.email, brief?.client.email,
+    ...(anonymous ? [user?.name, brief?.client.name, brief?.client.phone] : []),
+    ...(hideWork ? [brief?.employer.name, brief?.employer.address, brief?.employment.position, brief?.employment.salary] : []),
+  ].map((term) => term?.trim() ?? "").filter(Boolean).sort((a, b) => b.length - a.length);
+
+  // Mask structured contacts first so a short name cannot split an email address.
+  const { masked } = maskText(text, createSession());
+  if (!terms.length) return masked;
+  const patterns = [...new Set(terms)].map((term) => {
+    const literal = term.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    // Latin names must match whole words. Chinese names often have no spaces.
+    const before = /^[a-z]/i.test(term) ? "(?<![a-z])" : "";
+    const after = /[a-z]$/i.test(term) ? "(?![a-z])" : "";
+    return before + literal + after;
+  });
+  return masked.replace(new RegExp(patterns.join("|"), "gi"), "[Hidden]");
 }

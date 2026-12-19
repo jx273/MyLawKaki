@@ -50,7 +50,7 @@ export type Consult = {
   selectedDate?: string;
   meetingMode?: "text" | "video" | "in_person";
   locationNote?: string;
-  /** Screening-first flow: lawyer approves file -> user approaches -> chat + 30-min video + AI chatbot. */
+  /** A reviewed summary opens screening. An explicit lawyer offer after free chat enables booking. */
   applicationMode?: "summary_first" | "direct";
   approached?: boolean;
   /** Video availability, delay and simulated room-opening time. */

@@ -12,11 +12,14 @@ export function availableTimes(labels: string[], now: number): number[] {
   const times = labels.flatMap((label) => {
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\+08:00$/.test(label)) {
       const at = Date.parse(label);
-      return at > now ? [at] : [];
+      if (!Number.isFinite(at) || at <= now) return [];
+      // Date.parse silently normalises impossible dates such as 31 February.
+      return new Date(at + KL_OFFSET).toISOString().slice(0, 16) === label.slice(0, 16) ? [at] : [];
     }
     const parts = /^(Today|Tomorrow|Sun|Mon|Tue|Wed|Thu|Fri|Sat) (\d{1,2}):(\d{2}) (AM|PM)$/.exec(label);
     if (!parts) return [];
     const [, day, hour, minute, period] = parts;
+    if (+hour < 1 || +hour > 12 || +minute > 59) return [];
     const distance = day === "Today" ? 0 : day === "Tomorrow" ? 1 : (weekdays.indexOf(day) - local.getUTCDay() + 7) % 7;
     const time = midnight + distance * DAY + ((Number(hour) % 12) + (period === "PM" ? 12 : 0)) * 3_600_000 + Number(minute) * 60_000;
     return time > now ? [time] : [];
@@ -31,8 +34,19 @@ export function appointmentLabel(at: number, locale: string) {
   }).format(at);
 }
 
-export function canBookScreening(c: Consult) {
+export function isFreeChat(c: Consult) {
   return c.status === "accepted" && c.applicationMode === "summary_first" && !c.approached;
+}
+
+export function hasDiscussed(c: Consult) {
+  return c.messages.some((m) => m.from === "me" && m.text.trim()) &&
+    c.messages.some((m) => m.from === "lawyer" && m.text.trim());
+}
+
+// Profile availability alone never authorises checkout on a specific enquiry.
+export function canBookScreening(c: Consult) {
+  return isFreeChat(c) && hasDiscussed(c) && c.video?.lawyerComfortable !== false &&
+    c.video?.flowAcceptedByLawyer === true;
 }
 
 export function isFunded(c: Consult) {
@@ -54,12 +68,20 @@ export function canCancelBooking(c: Consult, now: number) {
 }
 
 export function slotIsFree(list: Consult[], id: string, lawyerId: string, at: number, now: number, delayMinutes = 0) {
+  if (!Number.isFinite(at) || !Number.isFinite(delayMinutes) || delayMinutes < 0) return false;
+  const email = list.find((c) => c.id === id)?.client?.email?.trim().toLowerCase();
   const end = at + SESSION_MS + delayMinutes * 60_000;
-  return !list.some((c) => c.id !== id && c.lawyerId === lawyerId && (
-    (c.at !== undefined && c.at < end && at < (roomStartsAt(c) ?? c.at) + SESSION_MS &&
-      (isConfirmed(c) || ((c.status ?? "pending") === "pending" && isFunded(c)))) ||
-    (c.slotHold && c.slotHold.until > now && c.slotHold.at < end && at < c.slotHold.at + SESSION_MS)
-  ));
+  // Reserve both participants until the delayed session ends. Adjacent slots are valid.
+  return !list.some((c) => {
+    if (c.id === id) return false;
+    const sameClient = !!email && email === c.client?.email?.trim().toLowerCase();
+    if (!sameClient && c.lawyerId !== lawyerId) return false;
+
+    const reserved = isConfirmed(c) || ((c.status ?? "pending") === "pending" && isFunded(c));
+    if (reserved && c.at !== undefined && c.at < end && at < roomStartsAt(c)! + SESSION_MS) return true;
+    const hold = c.slotHold;
+    return !!hold && hold.until > now && hold.at < end && at < hold.at + SESSION_MS;
+  });
 }
 
 export function holdSlot(at: number, now: number) {

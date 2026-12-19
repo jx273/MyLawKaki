@@ -1,6 +1,6 @@
 "use client";
 
-import { appointmentLabel, isConfirmed, isFunded } from "@/lib/appointments";
+import { appointmentLabel, canBookScreening, roomStartsAt, isConfirmed, isFunded } from "@/lib/appointments";
 import { useAccountStored } from "@/lib/account-store";
 import { useMemo, useState } from "react";
 import { ArrowRight, Briefcase, Calendar, CheckCircle2, EyeOff, FolderOpen, MapPin, MessageCircle, Scale, Shield, Star, UserPlus, Video } from "lucide-react";
@@ -33,7 +33,7 @@ function consultStatusLabel(c: Consult) {
   if (st === "declined") return { text: "Declined", tone: "bad" as const };
   if (st === "done") return { text: "Completed", tone: "plain" as const };
   if (st === "accepted" && c.applicationMode === "summary_first" && !c.approached) {
-    return { text: "Available to chat", tone: "ok" as const };
+    return { text: canBookScreening(c) ? "Video offered" : "Available to chat", tone: "ok" as const };
   }
   if (st === "accepted") return { text: isConfirmed(c) ? "Video booked" : "Available to chat", tone: "ok" as const };
   return { text: "Awaiting screening", tone: "wait" as const };
@@ -52,8 +52,9 @@ export function ConsultationsTab({
 }) {
   const { t, locale } = useI18n();
   const { user, requireAuth } = useAuth();
-  const { find, all } = useDirectory();
-  const consults = useMyConsults();
+  const { find } = useDirectory();
+  // A refund receipt has its own billing row, while the conversation stays open.
+  const consults = useMyConsults().filter((c) => !(c.status === "withdrawn" && c.payment?.status === "refunded" && c.applicationMode === "summary_first"));
   const [cases] = useAccountStored<CaseFile[]>("mlk-cases", []);
   const [myCase] = useAccountStored<CaseFile | null>("mlk-mycase", null);
   const [mode, setMode] = useState<GroupMode>("case");
@@ -120,8 +121,8 @@ export function ConsultationsTab({
     const arr = [...consults];
     arr.sort((a, b) => {
       if (lawyerSort === "name") {
-        const na = (find(a.lawyerId) ?? all[0]).name;
-        const nb = (find(b.lawyerId) ?? all[0]).name;
+        const na = find(a.lawyerId)?.name ?? "";
+        const nb = find(b.lawyerId)?.name ?? "";
         return na.localeCompare(nb);
       }
       if (lawyerSort === "approved") {
@@ -131,7 +132,7 @@ export function ConsultationsTab({
       return b.paidAt - a.paidAt;
     });
     return arr;
-  }, [consults, lawyerSort, find, all]);
+  }, [consults, lawyerSort, find]);
 
   const lawyerGroups = new Map<string, Consult[]>();
   for (const row of lawyerRows) {
@@ -185,7 +186,7 @@ export function ConsultationsTab({
                     options={[
                       { id: "recent", label: "Recent" },
                       { id: "lawyers", label: "Most lawyers" },
-                      { id: "approved", label: "Approved" },
+                      { id: "approved", label: "Available to chat" },
                     ]}
                   />
                 ) : (
@@ -196,7 +197,7 @@ export function ConsultationsTab({
                     options={[
                       { id: "recent", label: "Recent" },
                       { id: "name", label: "Lawyer" },
-                      { id: "approved", label: "Approved" },
+                      { id: "approved", label: "Available to chat" },
                     ]}
                   />
                 )}
@@ -265,7 +266,7 @@ export function ConsultationsTab({
 
                         <div className="divide-y divide-line bg-bg/35">
                           {g.consults.map((c) => {
-                            const l = find(c.lawyerId) ?? all[0];
+                            const l = find(c.lawyerId) ?? { name: t("Lawyer unavailable"), firm: "" };
                             const st = consultStatusLabel(c);
                             const scheduled = isConfirmed(c) || (c.status === "done" && isFunded(c));
                             const inPerson = scheduled && c.meetingMode === "in_person";
@@ -281,7 +282,7 @@ export function ConsultationsTab({
                                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted">
                                     <span>{l.firm}</span>
                                     {scheduled && c.at !== undefined && <span className="inline-flex items-center gap-1">
-                                      <Calendar size={11} />{appointmentLabel(c.at, locale)} · MYT
+                                      <Calendar size={11} />{appointmentLabel(roomStartsAt(c)!, locale)} · MYT
                                     </span>}
                                     <span className="inline-flex items-center gap-1">
                                       {inPerson ? <MapPin size={11} /> : scheduled && <Video size={11} />}
@@ -347,7 +348,7 @@ export function ConsultationsTab({
               {mode === "lawyer" && (
                 <div className="space-y-2.5">
                   {[...lawyerGroups].map(([lawyerId, rows]) => {
-                    const lawyer = find(lawyerId) ?? all[0];
+                    const lawyer = find(lawyerId) ?? { name: t("Lawyer unavailable") };
                     return (
                       <section key={lawyerId} className="card overflow-hidden rounded-2xl">
                         <h2 className="flex items-center gap-3 border-b border-line p-3 font-semibold"><Avatar name={lawyer.name} size={36} />{lawyer.name}</h2>

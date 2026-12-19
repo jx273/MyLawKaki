@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Calendar, Clock, EyeOff, MapPin, Mic, MicOff, PhoneOff, Shield, Star, UserPlus, Video, VideoOff } from "lucide-react";
-import { type LawyerRec, useDirectory } from "@/lib/directory";
-import { createSession, maskText } from "@/lib/pii";
+import { currentLawyer, type LawyerRec, useDirectory } from "@/lib/directory";
+import { maskForRecipient } from "@/lib/pii";
 import { rm } from "@/lib/payments";
 import { accountKey, useAccountStored } from "@/lib/account-store";
-import { appointmentLabel, availableTimes, canBookScreening, canCancelBooking, holdSlot, isConfirmed, isFunded, roomStartsAt, SESSION_MS, slotIsFree, withBookingLock } from "@/lib/appointments";
+import { appointmentLabel, availableTimes, canBookScreening, canCancelBooking, holdSlot, isFreeChat, isConfirmed, isFunded, roomStartsAt, SESSION_MS, slotIsFree, withBookingLock } from "@/lib/appointments";
 import { usePlan, type PlanState } from "@/lib/plan";
 import { readStored, useStored, type Consult, type LawyerMsg } from "@/lib/store";
 import { Avatar, PageHeader } from "./LawyersTab";
@@ -25,20 +25,24 @@ function formatTimer(sec: number) {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export function LawyerChat({
-  consult,
-  onChange,
-  onBack,
-  onFindOtherLawyer,
-}: {
+type ChatProps = {
   consult: Consult;
   onChange: (c: Consult) => void;
   onBack: () => void;
   onFindOtherLawyer?: (caseId?: string) => void;
-}) {
+};
+
+export function LawyerChat(props: ChatProps) {
+  const { find } = useDirectory();
+  const { t } = useI18n();
+  const lawyer = find(props.consult.lawyerId);
+  if (!lawyer) return <PageHeader title={t("Lawyer unavailable")} onBack={props.onBack} />;
+  return <Conversation {...props} lawyer={lawyer} />;
+}
+
+function Conversation({ consult, onChange, onBack, onFindOtherLawyer, lawyer: l }: ChatProps & { lawyer: LawyerRec }) {
   const { t, locale } = useI18n();
-  const { find, all } = useDirectory();
-  const l = find(consult.lawyerId) ?? all[0];
+  const { find } = useDirectory();
   const { user } = useAuth();
   const { state: plan, setState: setPlan } = usePlan();
   const [allConsults, setConsults] = useStored<Consult[]>("mlk-consults", []);
@@ -61,8 +65,13 @@ export function LawyerChat({
   const [now, setNow] = useState(() => Date.now());
   const service = consult.serviceFee;
   const total = consult.fee + service;
-  const getLiveLawyer = () => readStored<LawyerRec[]>("mlk-lawyers", []).find((lawyer) => lawyer.id === l.id) ?? l;
   const times = availableTimes(l.slots, now).filter((at) => at !== consult.at && slotIsFree(allConsults, consult.id, l.id, at, now));
+
+  const validTime = selectedAt !== null && times.includes(selectedAt);
+  const otherRequests = allConsults.filter((other) => !!consult.caseId &&
+    other.id !== consult.id && other.caseId === consult.caseId && other.client?.email === consult.client?.email &&
+    other.applicationMode === "summary_first" && !other.approached &&
+    (other.status === "pending" || other.status === "accepted"));
 
   // 30-min Video call state
   const [callState, setCallState] = useState<"idle" | "connected" | "ended">("idle");
@@ -76,7 +85,7 @@ export function LawyerChat({
   const isPending = (consult.status ?? "pending") === "pending";
   const isDeclined = consult.status === "declined";
   const isWithdrawn = consult.status === "withdrawn";
-  const needsApproach = canBookScreening(consult);
+  const needsApproach = isFreeChat(consult);
   const canChat = consult.status === "accepted";
   const starts = roomStartsAt(consult);
   const secondsLeft = starts === undefined ? 0 : Math.max(0, Math.ceil((starts + SESSION_MS - now) / 1000));
@@ -98,13 +107,13 @@ export function LawyerChat({
   const buildAndShare = () => {
     if (!isConfirmed(consult) || !shareConsent || !docIds.length) return;
     const documents = library.filter((doc) => docIds.includes(doc.id));
-    if (!documents.length || !user) return;
+    if (documents.length !== docIds.length || !user || currentLawyer(l.id)?.status !== "verified") return;
     const file: CaseFile = {
       id: consult.caseId, createdAt: Date.now(), docs: documents, links: [],
       anonymous: consult.anonymous, hideWorkDetails: consult.hideWorkDetails,
       brief: {
-        client: { name: consult.contactShared ? user.name : "Anonymous Client", email: consult.contactShared ? user.email : "", phone: "", location: "" },
-        employer: consult.workShared && personalCase ? personalCase.brief.employer : { name: "", address: "" },
+        client: { name: consult.contactShared ? user.name : "Anonymous Client", email: "", phone: "", location: "" },
+        employer: { name: consult.workShared ? personalCase?.brief.employer.name ?? "" : "", address: "" },
         employment: { position: "", startDate: "", salary: "", contract: "" },
         issue: { title: consult.topic ?? "Case", category: consult.topic ?? "General", summary: consult.note },
         timeline: [], amount: "", wants: "", openQuestions: [],
@@ -117,7 +126,7 @@ export function LawyerChat({
   };
 
   const startCheckout = async (useCredit: boolean) => {
-    if (!confirmation || !selectedAt || busy) return;
+    if (!confirmation || !selectedAt || !validTime || busy) return;
     setBusy(true);
     setSlotError("");
     try {
@@ -125,8 +134,8 @@ export function LawyerChat({
         const time = Date.now();
         const list = readStored<Consult[]>("mlk-consults", []);
         const latest = list.find((item) => item.id === consult.id);
-        const lawyer = getLiveLawyer();
-        if (!latest || lawyer.status !== "verified" || !canBookScreening(latest) || latest.video?.lawyerComfortable === false ||
+        const lawyer = currentLawyer(l.id);
+        if (!latest || latest.client?.email !== user?.email || latest.lawyerId !== l.id || lawyer?.status !== "verified" || !canBookScreening(latest) || lawyer.videoComfortable === false ||
           !availableTimes(lawyer.slots, time).includes(selectedAt) || !slotIsFree(list, latest.id, l.id, selectedAt, time) ||
           (latest.slotHold && latest.slotHold.until > time)) return undefined;
         const reservation = holdSlot(selectedAt, time);
@@ -148,7 +157,6 @@ export function LawyerChat({
     if (!reservation) return;
     setConsults((list) => list.map((item) => item.id === consult.id && item.slotHold?.id === reservation.id
       ? { ...item, slotHold: undefined } : item));
-    setNow(Date.now());
   };
   const releaseCheckout = () => {
     clearHold(checkout);
@@ -160,8 +168,8 @@ export function LawyerChat({
       const time = Date.now();
       const list = readStored<Consult[]>("mlk-consults", []);
       const latest = list.find((item) => item.id === consult.id);
-      const lawyer = getLiveLawyer();
-      if (!latest || lawyer.status !== "verified" || !canBookScreening(latest) || latest.video?.lawyerComfortable === false || latest.slotHold?.id !== reservation.id ||
+      const lawyer = currentLawyer(l.id);
+      if (!latest || latest.client?.email !== user?.email || latest.lawyerId !== l.id || lawyer?.status !== "verified" || !canBookScreening(latest) || lawyer.videoComfortable === false || latest.slotHold?.id !== reservation.id ||
         latest.slotHold.until <= time || !availableTimes(lawyer.slots, time).includes(reservation.at) || !slotIsFree(list, latest.id, l.id, reservation.at, time)) return false;
       const entitlement = readStored<PlanState>(accountKey("mlk-plan", user?.email), { plan: "free", credits: 0 });
       if (!payment && !entitlement.credits) return false;
@@ -169,12 +177,12 @@ export function LawyerChat({
         ...latest, approached: true, meetingMode: "video", at: reservation.at, slot: appointmentLabel(reservation.at, locale),
         selectedDate: undefined, slotHold: undefined, paidWith: payment ? "money" : "credit", paidAt: time,
         payment: payment ? { ...payment, at: time, status: "paid" } : undefined,
-        video: { ...latest.video, flowAcceptedByUser: true, flowAcceptedByLawyer: true },
+        video: { ...latest.video, flowAcceptedByUser: true },
       };
       if (!payment) setPlan({ ...entitlement, credits: entitlement.credits - 1 });
       setConsults(list.map((item) => {
         if (item.id === booked.id) return booked;
-        if (withdrawOthers && booked.caseId && item.caseId === booked.caseId && item.client?.email === booked.client?.email &&
+        if (withdrawOthers && otherRequests.some((other) => other.id === item.id) && booked.caseId && item.caseId === booked.caseId && item.client?.email === booked.client?.email &&
           item.applicationMode === "summary_first" && !item.approached && (item.status === "pending" || item.status === "accepted")) {
           return { ...item, status: "withdrawn", slotHold: undefined };
         }
@@ -202,14 +210,18 @@ export function LawyerChat({
 
   const withdraw = async () => {
     const paid = isConfirmed(consult);
-    if (!window.confirm(t(paid ? "Cancel this video appointment and refund the sandbox payment?" : "Withdraw this screening request?"))) return;
+    const prompt = consult.paidWith === "credit"
+      ? "Cancel this video appointment and return one credit?"
+      : "Cancel this video appointment and refund the sandbox payment?";
+    if (!window.confirm(t(paid ? prompt : "Withdraw this screening request?"))) return;
     await withBookingLock(() => {
       const list = readStored<Consult[]>("mlk-consults", []);
       const latest = list.find((item) => item.id === consult.id);
       if (!latest || (latest.status !== "accepted" && latest.status !== "pending")) return;
       const now = Date.now();
       const confirmed = isConfirmed(latest);
-      if (confirmed && !canCancelBooking(latest, now)) return;
+      if (confirmed !== paid || latest.at !== consult.at || latest.paidAt !== consult.paidAt ||
+        latest.client?.email !== user?.email || (confirmed && !canCancelBooking(latest, now))) return;
       const refunded = latest.payment ? { ...latest.payment, status: "refunded" as const, refundedAt: now } : undefined;
       if (confirmed && latest.paidWith === "credit") setPlan((state) => ({ ...state, credits: state.credits + 1 }));
       const returnToChat = confirmed && latest.applicationMode === "summary_first";
@@ -219,7 +231,7 @@ export function LawyerChat({
         meetingMode: undefined, slotHold: undefined, scheduleProposal: undefined,
         paidWith: returnToChat ? "pending" : latest.paidWith,
         payment: returnToChat ? undefined : refunded, caseFile: undefined,
-        video: latest.video ? { ...latest.video, startedAt: undefined, delayMinutes: 0, delayReason: undefined } : undefined,
+        video: latest.video ? { ...latest.video, startedAt: undefined, delayMinutes: 0, delayReason: undefined, flowAcceptedByUser: false, flowAcceptedByLawyer: false } : undefined,
       };
       const archive: Consult[] = returnToChat && refunded ? [{
         ...latest, id: crypto.randomUUID(), status: "withdrawn", payment: refunded, caseFile: undefined, messages: [],
@@ -232,23 +244,14 @@ export function LawyerChat({
     });
   };
 
-  const maskForLawyer = (value: string) => {
-    const brief = personalCase?.brief;
-    const hidden = [user?.email, ...(consult.anonymous ? [user?.name, brief?.client.name, brief?.client.phone] : []),
-      ...(consult.hideWorkDetails ? [brief?.employer.name, brief?.employer.address, brief?.employment.position, brief?.employment.salary] : [])]
-      .filter((item): item is string => typeof item === "string" && item.trim().length >= 3);
-    const safe = hidden.reduce((body, item) => body.replaceAll(
-      new RegExp(item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "[Hidden]",
-    ), value);
-    return maskText(safe, createSession()).masked;
-  };
+  const maskForLawyer = (value: string) =>
+    maskForRecipient(value, user, personalCase?.brief, !!consult.anonymous, !!consult.hideWorkDetails);
 
   const send = () => {
     const value = text.trim();
     if (!value || !canChat) return;
-    const masked = !isConfirmed(consult) || consult.anonymous || consult.hideWorkDetails;
     const message: LawyerMsg = {
-      id: crypto.randomUUID(), from: "me", text: masked ? maskForLawyer(value) : value, at: Date.now(),
+      id: crypto.randomUUID(), from: "me", text: maskForLawyer(value), at: Date.now(),
     };
     onChange({ ...consult, messages: [...consult.messages, message] });
     setText("");
@@ -282,7 +285,8 @@ export function LawyerChat({
     setSheet(null);
   };
 
-  const lawyerComfortable = consult.video?.lawyerComfortable !== false;
+  const videoOffered = canBookScreening(consult) && l.videoComfortable !== false && l.status === "verified";
+  const textOnly = l.videoComfortable === false || consult.video?.lawyerComfortable === false;
   const delayMins = consult.video?.delayMinutes ?? 0;
 
   return (
@@ -311,8 +315,8 @@ export function LawyerChat({
       {/* Status + Privacy + Date/Location strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-y border-line bg-accent-soft px-4 py-2 text-xs text-accent">
         <div className="flex flex-wrap items-center gap-2">
-          {scheduled && consult.at !== undefined && <span className="inline-flex items-center gap-1 font-medium">
-            <Calendar size={12} />{appointmentLabel(consult.at, locale)} · MYT
+          {scheduled && starts !== undefined && <span className="inline-flex items-center gap-1 font-medium">
+            <Calendar size={12} />{appointmentLabel(starts, locale)} · MYT
           </span>}
           <span className="inline-flex items-center gap-1">
             {inPerson ? <MapPin size={12} /> : scheduled && <Video size={12} />}
@@ -330,7 +334,7 @@ export function LawyerChat({
           )}
         </div>
         <div className="flex items-center gap-2">
-          {paidVideo && starts !== undefined && starts > now && <button onClick={() => { setNow(Date.now()); setSelectedAt(null); setSheet("schedule"); }} className="font-semibold underline">
+          {paidVideo && starts !== undefined && starts > now && <button onClick={() => { setNow(Date.now()); setSelectedAt(null); setSlotError(""); setSheet("schedule"); }} className="font-semibold underline">
             {t("Propose a new time")}
           </button>}
           {((consult.screeningVersion && !isConfirmed(consult) && (isPending || needsApproach)) || (paidVideo && canCancelBooking(consult, now))) && <button onClick={withdraw} className="font-semibold underline">{t(!paidVideo ? "Withdraw request" : (starts ?? 0) <= now ? "Refund unopened demo session" : "Cancel video booking")}</button>}
@@ -394,11 +398,13 @@ export function LawyerChat({
               {needsApproach && (
                 <div className="card rounded-2xl border-accent p-4 text-sm">
                   <p className="font-semibold">{t("Free chat is open")}</p>
-                  <p className="mt-1 text-muted">{t("Discuss availability and what help you need. Book a paid video consultation when you are both ready.")}</p>
-                  {lawyerComfortable && <button onClick={() => { setNow(Date.now()); setSelectedAt(null); setSlotError(""); setConfirmation(false); setSheet("schedule"); }} className="mt-3 rounded-xl bg-accent px-4 py-2.5 font-semibold text-accent-fg">
+                  <p className="mt-1 text-muted">{t("Chat is free. A video consultation does not appoint the lawyer to represent you.")}</p>
+                  {videoOffered && <button onClick={() => { setNow(Date.now()); setSelectedAt(null); setSlotError(""); setConfirmation(false); setWithdrawOthers(false); setSheet("schedule"); }} className="mt-3 rounded-xl bg-accent px-4 py-2.5 font-semibold text-accent-fg">
                     {t("Book 30-minute video · {amount}", { amount: rm(total) })}
                   </button>}
-                  {!lawyerComfortable && <p className="mt-2 text-xs text-muted">{t("This lawyer is accepting text enquiries only.")}</p>}
+                  {!videoOffered && <p className="mt-2 text-xs text-muted">{t(textOnly
+                    ? "This lawyer is accepting text enquiries only."
+                    : "Discuss your case here. Booking opens if the lawyer offers a paid video consultation.")}</p>}
                 </div>
               )}
               {consult.screeningQuestion && isPending && (
@@ -421,9 +427,9 @@ export function LawyerChat({
               {isConfirmed(consult) && (
                 <div className="card flex flex-wrap gap-2 rounded-2xl p-3 text-xs">
                   <button onClick={() => { setShareConsent(false); setDocIds(consult.caseFile?.docs.map((doc) => doc.id) ?? []); setSheet("build"); }} className="rounded-xl border border-line px-3 py-2 font-semibold">{t("Share selected originals")}</button>
-                  {!consult.contactShared && <button onClick={() => onChange({ ...consult, anonymous: false, contactShared: true, client: user ? { name: user.name, email: user.email } : consult.client })} className="rounded-xl border border-line px-3 py-2">{t("Share my name with this lawyer")}</button>}
-                  {personalCase?.brief.employer.name && !consult.workShared && <button onClick={() => onChange({
-                    ...consult, hideWorkDetails: false, workShared: true,
+                  {!consult.contactShared && <button onClick={() => window.confirm(t("Share {value} with {name}? This cannot be undone.", { value: user?.name ?? "", name: l.name })) && onChange({ ...consult, anonymous: false, contactShared: true, client: user ? { name: user.name, email: user.email } : consult.client })} className="rounded-xl border border-line px-3 py-2">{t("Share my name with this lawyer")}</button>}
+                  {personalCase?.brief.employer.name && !consult.workShared && <button onClick={() => window.confirm(t("Share {value} with {name}? This cannot be undone.", { value: personalCase.brief.employer.name, name: l.name })) && onChange({
+                    ...consult, workShared: true,
                     messages: [...consult.messages, { id: crypto.randomUUID(), from: "me", at: Date.now(), text: `Employer: ${personalCase.brief.employer.name}` }],
                   })} className="rounded-xl border border-line px-3 py-2">{t("Share employer name with this lawyer")}</button>}
                 </div>
@@ -542,38 +548,66 @@ export function LawyerChat({
             {sheet === "view" && caseFile && <CaseView c={caseFile} />}
             {sheet === "build" && <>
               <p className="text-sm">{t("Only {name} will receive the originals you select. Check them for names, addresses and other identifying details.", { name: l.name })}</p>
-              {library.map((doc) => <label key={doc.id} className="card flex gap-3 rounded-xl p-3 text-sm">
+              <p className="font-medium">{t("Case")} · {personalCase?.brief.issue.title ?? consult.topic}</p>
+              <p className="text-xs text-muted">{t("This list includes files from all your cases. Original files are not masked.")}</p>
+              {library.map((doc) => <label key={doc.id} className="card flex gap-3 rounded-xl p-3 text-sm wrap-anywhere">
                 <input type="checkbox" checked={docIds.includes(doc.id)} onChange={(event) => {
                   setDocIds((ids) => event.target.checked ? [...ids, doc.id] : ids.filter((id) => id !== doc.id));
                   setShareConsent(false);
-                }} />{doc.name}
+                }} />
+                <span>{doc.name}<span className="block text-xs text-muted">
+                  {doc.date} · {cases.filter((item) => item.docs.some((file) => file.id === doc.id))
+                    .map((item) => item.brief.issue.title).join(" · ") || t("Document library")}
+                </span></span>
               </label>)}
-              <label className="flex gap-2 text-sm"><input type="checkbox" checked={shareConsent} onChange={(event) => setShareConsent(event.target.checked)} />{t("I agree to share these originals with this lawyer.")}</label>
-              <button disabled={!docIds.length || !shareConsent} onClick={buildAndShare} className="rounded-xl bg-accent px-4 py-2 font-semibold text-accent-fg disabled:opacity-40">{t("Confirm file sharing")}</button>
             </>}
           </div>
+          {sheet === "build" && <div className="mx-auto w-full max-w-xl space-y-2 border-t border-line bg-surface p-3">
+            <p className="text-sm font-semibold">{l.name} · {t("{n} selected", { n: docIds.length })}</p>
+            <label className="flex gap-2 text-sm"><input type="checkbox" disabled={!docIds.length} checked={shareConsent} onChange={(event) => setShareConsent(event.target.checked)} />{t("I agree to share these originals with this lawyer.")}</label>
+            <button disabled={!docIds.length || !shareConsent} onClick={buildAndShare} className="w-full rounded-xl bg-accent px-4 py-2 font-semibold text-accent-fg disabled:opacity-40">{t("Confirm file sharing")}</button>
+          </div>}
         </div>
       )}
 
-      {sheet === "schedule" && (
+      {sheet === "schedule" && !videoOffered && !paidVideo && <div role="alert" className="absolute inset-x-2 bottom-20 z-50 rounded-xl border border-line bg-surface p-4 shadow-lg">
+        <p>{t("Booking is unavailable. No payment was taken.")}</p>
+        <button className="mt-2 font-semibold text-accent" onClick={() => { releaseCheckout(); setSheet(null); }}>{t("Close")}</button>
+      </div>}
+      {sheet === "schedule" && (videoOffered || paidVideo) && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center" role="dialog" aria-modal="true" aria-label={t("Video appointment")}>
-          <div className="w-full max-w-md space-y-4 rounded-t-3xl bg-surface p-5 sm:rounded-3xl">
+          <div className="max-h-[94dvh] w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-t-3xl bg-surface p-5 sm:rounded-3xl">
             <h2 className="font-display text-xl font-semibold">{t(needsApproach ? "Book a 30-minute video consultation" : "Propose a new time")}</h2>
             <p className="text-sm text-muted">{t("Lawyer availability in Malaysia time (MYT)")}</p>
             {times.length ? <div className="flex flex-wrap gap-2">
-              {times.map((at) => <button key={at} onClick={() => setSelectedAt(at)} aria-pressed={selectedAt === at} className={`rounded-xl border px-3 py-2 text-sm ${selectedAt === at ? "border-accent bg-accent-soft" : "border-line"}`}>{appointmentLabel(at, locale)}</button>)}
+              {times.map((at) => <button key={at} disabled={busy} onClick={() => {
+                if (selectedAt !== at) {
+                  setConfirmation(false);
+                  setWithdrawOthers(false);
+                  setSlotError("");
+                  setSelectedAt(at);
+                }
+              }} aria-pressed={selectedAt === at} className={`rounded-xl border px-3 py-2 text-sm ${selectedAt === at ? "border-accent bg-accent-soft" : "border-line"}`}>{appointmentLabel(at, locale)}</button>)}
             </div> : <p className="text-sm">{t("No times available. Ask the lawyer in chat.")}</p>}
+            <div className="space-y-1 rounded-xl bg-accent-soft p-3 text-sm" aria-live="polite">
+              <p className="font-semibold">{l.name} · {t("30-min Video")}</p>
+              {validTime && <p>{appointmentLabel(selectedAt, locale)} · MYT</p>}
+              {needsApproach && <p>{rm(consult.fee)} + {rm(service)} {t("Service fee (10%)")} = <strong>{rm(total)}</strong></p>}
+            </div>
+            {selectedAt !== null && !validTime && !slotError && <p role="alert" className="text-sm text-bad">{t("That time is no longer available. Choose another time.")}</p>}
             {needsApproach && <>
-              <label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmation} onChange={(event) => setConfirmation(event.target.checked)} />{t("I agree to a 30-minute video appointment at the selected time.")}</label>
-              <label className="flex gap-2 text-sm"><input type="checkbox" checked={withdrawOthers} onChange={(event) => setWithdrawOthers(event.target.checked)} />{t("Withdraw my other open requests for this case after booking")}</label>
+              <label className="flex gap-2 text-sm"><input type="checkbox" disabled={!validTime || busy} checked={validTime && confirmation} onChange={(event) => setConfirmation(event.target.checked)} />{t("I agree to a 30-minute video appointment at the selected time.")}</label>
+              {otherRequests.length > 0 && <label className="flex gap-2 text-sm"><input type="checkbox" disabled={!validTime || busy} checked={validTime && withdrawOthers} onChange={(event) => setWithdrawOthers(event.target.checked)} /><span>{t("Withdraw my other open requests for this case after booking")}<span className="block text-xs text-muted">
+                {otherRequests.map((other) => find(other.lawyerId)?.name).filter(Boolean).join(" · ")}
+              </span></span></label>}
             </>}
             {slotError && <p role="alert" className="text-sm text-bad">{t(slotError)}</p>}
             <div className="flex gap-2">
               <button onClick={() => setSheet(null)} className="flex-1 rounded-xl border border-line px-3 py-2 text-sm">{t("Cancel")}</button>
-              <button disabled={!selectedAt || busy || (needsApproach && !confirmation)} onClick={needsApproach ? () => startCheckout(false) : proposeTime} className="flex-1 rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
+              <button disabled={!validTime || busy || (needsApproach && !confirmation)} onClick={needsApproach ? () => startCheckout(false) : proposeTime} className="flex-1 rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-accent-fg disabled:opacity-40">
                 {needsApproach ? t("Continue to sandbox payment · {amount}", { amount: rm(total) }) : t("Send time proposal")}
               </button>
-              {needsApproach && plan.credits > 0 && <button disabled={!selectedAt || busy || !confirmation} onClick={() => startCheckout(true)} className="flex-1 rounded-xl border border-accent px-3 py-2 text-sm font-semibold text-accent disabled:opacity-40">{t("Use 1 video credit")}</button>}
+              {needsApproach && plan.credits > 0 && <button disabled={!validTime || busy || !confirmation} onClick={() => startCheckout(true)} className="flex-1 rounded-xl border border-accent px-3 py-2 text-sm font-semibold text-accent disabled:opacity-40">{t("Use 1 video credit")}</button>}
             </div>
           </div>
         </div>
@@ -605,7 +639,7 @@ export function LawyerChat({
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label={t("Appointment record")}>
           <div className="card w-full max-w-md space-y-3 rounded-2xl p-5">
             <h2 className="font-display text-xl font-semibold">{t("Appointment record")}</h2>
-            <p>{l.name} · {consult.at ? appointmentLabel(consult.at, locale) : t("Time to be arranged")} · MYT</p>
+            <p>{l.name} · {starts !== undefined ? appointmentLabel(starts, locale) : t("Time to be arranged")} · MYT</p>
             {consult.payment && <p className="text-sm">{t("Sandbox payment reference")} · {consult.payment.ref}</p>}
             {consult.video?.startedAt && <p className="text-sm">{t("Demo room opened")} · {appointmentLabel(consult.video.startedAt, locale)}</p>}
             <button onClick={() => setSheet(null)} className="rounded-xl border border-line px-4 py-2">{t("Close")}</button>
@@ -613,7 +647,7 @@ export function LawyerChat({
         </div>
       )}
 
-      {checkout && (
+      {checkout && (videoOffered || paidVideo) && (
         <GatewaySheet
           amount={total}
           title={`${l.name} · ${appointmentLabel(checkout.at, locale)} · MYT`}

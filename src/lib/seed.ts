@@ -107,7 +107,7 @@ function build(sp: Spec, i: number, now: number): Consult {
     video: {
       lawyerComfortable: sp.lawyerComfortable ?? true,
       delayMinutes: sp.delayMinutes ?? 0,
-      flowAcceptedByLawyer: sp.status !== "pending",
+      flowAcceptedByLawyer: !unpaidScreening && sp.status !== "pending",
       flowAcceptedByUser: sp.approached ?? false,
     },
     caseFile: unpaidScreening ? undefined : caseFile,

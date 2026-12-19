@@ -1,7 +1,7 @@
 "use client";
 
 import { LAWYERS, SLOTS, type Lawyer } from "./lawyers";
-import { useStored } from "./store";
+import { readStored, useStored } from "./store";
 
 export type LawyerStatus = "pending" | "verified" | "rejected";
 export type LawyerRec = Lawyer & {
@@ -32,6 +32,11 @@ const pending: LawyerRec[] = [
 ];
 
 const base = [...samples, ...pending];
+
+// Recheck the stored status at submission, even if another tab changed it.
+export function currentLawyer(id: string) {
+  return readStored<LawyerRec[]>("mlk-lawyers", []).find((l) => l.id === id) ?? base.find((l) => l.id === id);
+}
 
 /** All lawyers on the platform. Edits and new registrations are kept in localStorage (prototype only). */
 export function useDirectory() {
