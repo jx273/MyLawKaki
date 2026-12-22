@@ -1,5 +1,6 @@
 "use client";
 
+import { localKey, pairedUser } from "./paired";
 import { useAuth } from "./auth";
 import { useUpdateStore } from "./content";
 import { useStored } from "./store";
@@ -28,9 +29,10 @@ const KEY = "mlk-notifs";
 /** Add a notification for one account. Safe to call from any screen. */
 export function pushNotif(n: Omit<Notif, "at">) {
   try {
-    const list: Notif[] = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    if (pairedUser() && n.to !== pairedUser()?.email) return;
+    const list: Notif[] = JSON.parse(localStorage.getItem(localKey(KEY)) ?? "[]");
     if (list.some((x) => x.id === n.id)) return;
-    localStorage.setItem(KEY, JSON.stringify([{ ...n, at: Date.now() }, ...list].slice(0, 100)));
+    localStorage.setItem(localKey(KEY), JSON.stringify([{ ...n, at: Date.now() }, ...list].slice(0, 100)));
     window.dispatchEvent(new Event(`mlk:${KEY}`));
   } catch {}
 }

@@ -93,7 +93,7 @@ import { chromium } from "playwright";
     await tap("+5m");
     await p.waitForFunction(() =>
       JSON.parse(localStorage.getItem("mlk-consults")).some(
-        (c) => c.id === "credit-check" && c.video?.delayMinutes === 5,
+        (c) => c.id === "credit-check" && c.video?.proposedDelay === 5,
       ),
     );
     assert.equal(await credits(), 0);
@@ -101,6 +101,9 @@ import { chromium } from "playwright";
     await sign("Demo user");
     await tap(/My cases/);
     await open("Open");
+    assert.equal((await value()).video.delayMinutes ?? 0, 0);
+    await tap("Accept new start");
+    await p.waitForFunction(() => JSON.parse(localStorage.getItem("mlk-consults")).some(c => c.id==="credit-check" && c.video?.delayMinutes===5));
     const revised = new Intl.DateTimeFormat("en-MY", {
       timeZone: "Asia/Kuala_Lumpur",
       hour: "numeric",

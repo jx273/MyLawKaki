@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import type { CaseFile } from "./case";
 import type { ChatMessage } from "./types";
+import { pairedKey, pairedRead, pairedWrite, localKey } from "./paired";
 import { seedIfNeeded } from "./seed";
 
-export type SavedChat = { id: string; title: string; updated: number; messages: ChatMessage[] };
+export type SavedChat = { id: string; title: string; persona?: "employee" | "employer"; updated: number; messages: ChatMessage[] };
 export type LawyerMsg = { id: string; from: "me" | "lawyer"; text: string; at: number };
 export type VideoMeta = {
   lawyerComfortable?: boolean;
@@ -14,7 +15,9 @@ export type VideoMeta = {
   userRequestedRecord?: boolean;
   delayMinutes?: number;
   delayReason?: string;
+  proposedDelay?: number;
   startedAt?: number;
+  lawyerJoinedAt?: number;
   proofId?: string;
   proofAt?: number;
 };
@@ -73,23 +76,24 @@ export type Consult = {
 };
 
 export function readStored<T>(key: string, fallback: T): T {
-  seedIfNeeded();
+  if (pairedKey(key)) return (pairedRead(key) as T) ?? fallback;
+  if (localKey(key) === key) seedIfNeeded();
   try {
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(localKey(key));
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
   }
 }
 
-/** Tiny localStorage-backed list. Prototype only; the real system stores this in PostgreSQL. */
+/** Isolate paired records from the standalone demonstration. */
 export function useStored<T>(key: string, initial: T): [T, (v: T | ((p: T) => T)) => void] {
   const [snapshot, setSnapshot] = useState({ key, value: initial });
   useEffect(() => {
     const refresh = () => setSnapshot({ key, value: readStored(key, initial) });
     refresh();
     const onStorage = (event: StorageEvent) => {
-      if (event.key === key || event.key === null) refresh();
+      if (event.key === localKey(key) || event.key === null) refresh();
     };
     window.addEventListener("storage", onStorage);
     window.addEventListener(`mlk:${key}`, refresh);
@@ -101,7 +105,8 @@ export function useStored<T>(key: string, initial: T): [T, (v: T | ((p: T) => T)
   }, [key]);
   const set = (v: T | ((p: T) => T)) => {
     const next = typeof v === "function" ? (v as (p: T) => T)(readStored(key, initial)) : v;
-    try { localStorage.setItem(key, JSON.stringify(next)); } catch {}
+    if (pairedKey(key)) pairedWrite(key,next);
+    else try { localStorage.setItem(localKey(key), JSON.stringify(next)); } catch {}
     setSnapshot({ key, value: next });
     window.dispatchEvent(new Event(`mlk:${key}`));
   };

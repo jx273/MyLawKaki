@@ -1,5 +1,6 @@
 "use client";
 
+import { pairedUser } from "./paired";
 import { useStored } from "./store";
 import type { Role } from "./auth";
 
@@ -19,7 +20,8 @@ const seed: Account[] = [
 
 export function useAccounts() {
   const [stored, setStored] = useStored<Account[]>("mlk-accounts", []);
-  const all = [...seed.map((s) => stored.find((x) => x.email === s.email) ?? s), ...stored.filter((x) => !seed.some((s) => s.email === x.email))];
+  const records:Account[]=pairedUser()?[{email:"client@paired.example",name:"Demo client",role:"user",status:"active"}]:seed;
+  const all = [...records.map((s) => stored.find((x) => x.email === s.email) ?? s), ...stored.filter((x) => !records.some((s) => s.email === x.email))];
   const upsert = (a: Account) => setStored((p) => [...p.filter((x) => x.email !== a.email), a]);
   const isSuspended = (email: string) => all.find((a) => a.email === email)?.status === "suspended";
   return { all, upsert, isSuspended };

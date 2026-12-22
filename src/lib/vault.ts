@@ -5,6 +5,7 @@
  * in storage. In the full system the same idea is used with a key held by a key management
  * service, TLS in transit, and access limited to the lawyer chosen by the user.
  */
+import { pairedUser, pairedFile } from "./paired";
 const DB = "mlk-vault";
 const FILES = "files";
 const KEYS = "keys";
@@ -55,6 +56,7 @@ export async function encryptAndStore(file: File): Promise<VaultMeta> {
 }
 
 export async function decryptToBlob(fileId: string): Promise<Blob> {
+  if(pairedUser()?.role==="lawyer") return pairedFile(fileId);
   const db = await open();
   const key = await masterKey(db);
   const rec = await tx<{ iv: Uint8Array; cipher: ArrayBuffer; mime: string } | undefined>(db, FILES, "readonly", (s) => s.get(fileId));

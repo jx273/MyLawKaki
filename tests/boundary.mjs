@@ -162,10 +162,14 @@ import { chromium } from "playwright";
       ),
     );
     assert.equal((await value("appointment-opened")).video.startedAt, joinedAt + 60_000);
-    await p.clock.setFixedTime(new Date(joinedAt + 31 * 60_000));
+
     await signOut();
     await sign("Sample lawyer");
     await tap(/Aiman Hakim.*Opened boundary appointment/);
+    await tap("Join demo room");
+    await p.waitForFunction(() => JSON.parse(localStorage.getItem("mlk-consults")).some(c => c.id==="appointment-opened" && c.video?.lawyerJoinedAt));
+    assert.equal((await value("appointment-opened")).video.lawyerJoinedAt, joinedAt + 60_000);
+    await p.clock.setFixedTime(new Date(joinedAt + 31 * 60_000));
     await tap("Mark consultation as completed");
     await p.waitForFunction(() =>
       JSON.parse(localStorage.getItem("mlk-consults")).some(

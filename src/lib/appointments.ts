@@ -61,9 +61,20 @@ export function roomStartsAt(c: Consult) {
   return c.at === undefined ? undefined : c.at + (c.video?.delayMinutes ?? 0) * 60_000;
 }
 
+export function inWindow(c: Consult, now: number) {
+  const start = roomStartsAt(c);
+  return isConfirmed(c) && start !== undefined && now >= start && now < start + SESSION_MS;
+}
+
+export function bothJoined(c: Consult) {
+  const start = roomStartsAt(c);
+  return start !== undefined && [c.video?.startedAt, c.video?.lawyerJoinedAt].every(
+    time => time !== undefined && time >= start && time < start + SESSION_MS);
+}
+
 export function canCancelBooking(c: Consult, now: number) {
   const start = roomStartsAt(c);
-  if (!isConfirmed(c) || start === undefined || c.video?.startedAt) return false;
+  if (!isConfirmed(c) || start === undefined || bothJoined(c)) return false;
   return now < start || (!!c.screeningVersion && c.meetingMode === "video" && now >= start + SESSION_MS);
 }
 
@@ -90,6 +101,13 @@ export function holdSlot(at: number, now: number) {
 
 /** Serialises demo booking writes across tabs of this browser when Web Locks is available. */
 export async function withBookingLock<T>(update: () => T): Promise<T> {
-  if (navigator.locks) return navigator.locks.request("mlk-appointment", update);
-  return update();
+  const commit=async()=>{
+    const {pairedUser,flushPaired}=await import("./paired");
+    if(pairedUser() && !(await flushPaired())) return undefined as T;
+    const result=update();
+    if(pairedUser() && !(await flushPaired())) return undefined as T;
+    return result;
+  };
+  if (navigator.locks) return navigator.locks.request("mlk-appointment", commit);
+  return commit();
 }

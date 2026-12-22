@@ -47,9 +47,9 @@ flowchart TB
     P5["Phase 5<br/>Final Refinement and Documentation"]
     O1["Requirement specification"]
     O2["Use case, class, ERD, DFD,<br/>activity, architecture, wireframes"]
-    O3["Browser prototype with synthetic data"]
+    O3["Web-based system with synthetic data"]
     O4["Test results and limitations"]
-    O5["Revised prototype and FYP I report"]
+    O5["Revised system and FYP I report"]
 
     IN --> P1 --> P2 --> P3 --> P4 --> P5
     P1 --> O1
@@ -76,7 +76,7 @@ gantt
     Requirements analysis                         :t14, 2026-11-02, 14d
     section Phase 2 Design
     System design diagrams                        :t21, 2026-11-09, 28d
-    UI wireframes and prototype                   :t22, 2026-11-30, 21d
+    Wireframes and system                   :t22, 2026-11-30, 21d
     section Prototype and report checks
     Scenario retest and document alignment    :t23, 2026-12-14, 3d
     Report writing and supervisor feedback :t31, 2026-10-12, 2026-12-23
@@ -144,7 +144,7 @@ flowchart TB
  A --- U9 & U11 & U12 & U13
 ```
 
-## Figure 4.2 Core Classes of the FYP I Prototype
+## Figure 4.2 Core Classes of the MyLawKaki System
 
 ```mermaid
 ---
@@ -208,8 +208,10 @@ class VideoMeta {
   +lawyerComfortable : Boolean?
   +flowAcceptedByLawyer : Boolean?
   +flowAcceptedByUser : Boolean?
+  +proposedDelay : Number?
   +delayMinutes : Number?
   +startedAt : Number?
+  +lawyerJoinedAt : Number?
 }
 class LawyerMsg {
   +id : String
@@ -234,6 +236,7 @@ class Appointments {
   +isConfirmed(c : Consult) : Boolean
   +roomStartsAt(c : Consult) : Number?
   +canCancelBooking(c : Consult, now : Number) : Boolean
+  +bothJoined(c : Consult) : Boolean
 }
 CaseFile "1" *-- "1" CaseBrief
 CaseFile "0..*" -- "0..*" CaseDoc
@@ -246,7 +249,7 @@ Consult "1" *-- "0..1" ConsultFeedback
 Appointments ..> Consult : uses
 ```
 
-## Figure 4.3 Logical Data Model of the FYP I Prototype
+## Figure 4.3 Logical Data Model of the MyLawKaki System
 
 ```mermaid
 ---
@@ -300,6 +303,10 @@ CONSULTATION {
     string status
     number scheduled_at "optional"
     boolean video_offered "optional"
+    number delay_proposed "optional"
+    number delay_minutes "optional"
+    number client_joined_at "optional"
+    number lawyer_joined_at "optional"
 }
 LAWYER_MESSAGE {
     string id PK
@@ -369,7 +376,7 @@ config:
     edgeLabelBackground: "#ffffff"
 ---
 flowchart TB
-    G[Guest] -->|Question, directory search or update request| S(("0<br/>MyLawKaki<br/>browser prototype"))
+    G[Guest] -->|Question, directory search or update request| S(("0<br/>MyLawKaki<br/>system"))
     S -->|Prepared reply, profiles and public notices| G
     U[Registered user] -->|Account, question, files, summary, chat and payment| S
     S -->|Replies, offers, receipts, bookings and updates| U
@@ -507,6 +514,7 @@ config:
 ---
 flowchart TB
     M(("2.3<br/>Replace matches with tokens")) -->|Masked question| R(("2.4<br/>Select reply"))
+    U -->|Selected role and recent topic| R
     R -->|Example or fallback| O(("2.5<br/>Present reply and save history"))
     O -->|Reply and references| U[Guest or user]
     O -->|Masked history for signed-in users| D2[("D2 Masked AI chats")]
@@ -559,10 +567,10 @@ flowchart TB
     D --> X{Offer, hold, both schedules<br/>and funding valid?}
     X -->|No| W[No charge. Keep free chat]
     W --> E
-    X -->|Yes| V[Optionally grant selected originals.<br/>Open demo room during slot]
+    X -->|Yes| V[Review proposed delays and file grants.<br/>Join during the agreed window]
     V --> J{Appointment outcome}
-    J -->|Cancel before opening<br/>or refund unopened window| Y[Refund or restore credit,<br/>revoke grant, retain free chat]
-    J -->|Room opened and window ended| Z[Lawyer marks complete.<br/>Private feedback becomes available]
+    J -->|Cancel before start<br/>or refund if either entry is missing| Y[Refund or restore credit,<br/>revoke grant, retain free chat]
+    J -->|Both joined and window ended| Z[Lawyer marks complete.<br/>Private feedback becomes available]
     Y --> E
     F --> E
     Z --> E
@@ -574,7 +582,7 @@ flowchart TB
     class M,Q,N,R,O,B,X,J decision
 ```
 
-## Figure 4.9 FYP I Browser Prototype Architecture
+## Figure 4.9 MyLawKaki System Architecture
 
 ```mermaid
 ---
@@ -597,22 +605,22 @@ config:
     edgeLabelBackground: "#ffffff"
 ---
 flowchart TB
-    subgraph VIEW[Presentation tier · Next.js and React]
+    subgraph VIEW[Responsive browser views]
     direction LR
-    U[Guest and<br/>registered user]
-    L[Lawyer view]
-    A[Administrator view]
+    U[Guest and client<br/>Mobile and desktop]
+    L[Lawyer · desktop first]
+    A[Administrator · desktop first]
     end
-    subgraph LOGIC[Application tier · browser modules]
+    subgraph LOGIC[System logic in the browser]
     direction LR
     AI[Rule-based masking<br/>and prepared replies]
     CS[Cases, screening,<br/>chat and booking]
     SD[SandboxPay and<br/>simulated video room]
     UP[Accounts, updates<br/>and notifications]
     end
-    subgraph DATA[Data tier · same browser]
+    subgraph DATA[Private browser storage]
     direction LR
-    LS[("localStorage<br/>Account state, cases, masked chats,<br/>consultations, payments and updates")]
+    LS[("localStorage<br/>Private cases and masked questions<br/>Local mode also keeps bookings here")]
     IDB[("IndexedDB<br/>AES-GCM encrypted originals<br/>and browser-local key")]
     end
     U --> AI
@@ -629,5 +637,11 @@ flowchart TB
     classDef view fill:#EAF5FE,stroke:#4C738C
     classDef store fill:#EDF6EE,stroke:#547860
     class U,L,A view
-    class LS,IDB store
+    subgraph P[Paired mode only]
+    API[Next.js server · role and booking checks] <--> DB[(SQLite · shared records and encrypted grants)]
+    end
+    CS <-->|HTTPS| API
+    SD <--> API
+    UP <--> API
+    class LS,IDB,DB store
 ```

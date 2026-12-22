@@ -74,11 +74,13 @@ test("A delayed room cannot collide with the client's next session", () => {
   assert(canReserve(delayed, at + SESSION_MS + 300000));
   assert(!canReserve(booked, at - SESSION_MS, 5));
 });
-test("Only unopened rooms qualify for a refund after the window", () => {
+test("A missing participant qualifies for a refund after the window", () => {
   assert(canCancelBooking(booked, at - 1));
   assert(!canCancelBooking(booked, at));
   assert(canCancelBooking(booked, at + SESSION_MS));
-  assert(!canCancelBooking({ ...booked, video: { startedAt: at } }, at + SESSION_MS));
+  assert(canCancelBooking({ ...booked, video: { startedAt: at } }, at + SESSION_MS));
+  assert(canCancelBooking({ ...booked, video: { lawyerJoinedAt: at } }, at + SESSION_MS));
+  assert(!canCancelBooking({ ...booked, video: { startedAt: at, lawyerJoinedAt: at + 500 } }, at + SESSION_MS));
 });
 test("MYT midnight, duplicate slot labels and impossible dates", () => {
   assert.deepEqual(

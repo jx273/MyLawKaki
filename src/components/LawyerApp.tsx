@@ -1,7 +1,7 @@
 "use client";
 
 import { rm } from "@/lib/payments";
-import { appointmentLabel, availableTimes, canBookScreening, hasDiscussed, isFreeChat, isConfirmed, isFunded, roomStartsAt, SESSION_MS, slotIsFree, withBookingLock } from "@/lib/appointments";
+import { bothJoined, inWindow, appointmentLabel, availableTimes, canBookScreening, hasDiscussed, isFreeChat, isConfirmed, isFunded, roomStartsAt, SESSION_MS, slotIsFree, withBookingLock } from "@/lib/appointments";
 import { accountKey } from "@/lib/account-store";
 import { OriginalViewer } from "./OriginalViewer";
 import { useEffect, useRef, useState } from "react";
@@ -150,7 +150,7 @@ function Desk({ id, onBack }: { id: string; onBack: () => void }) {
       }
       setConsults(list.map((item) => item.id === latest.id ? {
         ...item,
-        ...(accept ? { at: proposal.at, selectedDate: undefined, slot: appointmentLabel(proposal.at, locale), video: { ...item.video, delayMinutes: 0 } } : {}),
+        ...(accept ? { at: proposal.at, selectedDate: undefined, slot: appointmentLabel(proposal.at, locale), video: { ...item.video, delayMinutes: 0, proposedDelay: undefined } } : {}),
         scheduleProposal: undefined,
       } : item));
       if (latest.client?.email) pushNotif({
@@ -210,7 +210,7 @@ function Desk({ id, onBack }: { id: string; onBack: () => void }) {
     const latest = list.find((item) => item.id === c.id);
     if (!latest || latest.at === undefined || !isConfirmed(latest) || latest.meetingMode !== "video") return;
     const now = Date.now();
-    if (latest.video?.startedAt || (roomStartsAt(latest) ?? 0) <= now || latest.at + minutes * 60_000 <= now) {
+    if (latest.video?.startedAt || latest.video?.lawyerJoinedAt || (roomStartsAt(latest) ?? 0) <= now || latest.at + minutes * 60_000 <= now) {
       setScheduleError("The room has already opened.");
       return;
     }
@@ -219,10 +219,23 @@ function Desk({ id, onBack }: { id: string; onBack: () => void }) {
       return;
     }
     setScheduleError("");
-    setConsults(list.map((item) => item.id === latest.id ? { ...item, video: { ...item.video, delayMinutes: minutes } } : item));
-    if (latest.client?.email) pushNotif({ id: `delay-${latest.id}-${now}`, to: latest.client.email, kind: "status", title: "Video appointment timing updated", body: minutes ? `+${minutes} min` : "On time" });
+    setConsults(list.map((item) => item.id === latest.id ? { ...item, video: { ...item.video, proposedDelay: minutes === (latest.video?.delayMinutes ?? 0) ? undefined : minutes } } : item));
+    if (latest.client?.email) pushNotif({ id: `delay-${latest.id}-${now}`, to: latest.client.email, kind: "status", title: "Video timing proposal", body: minutes ? `+${minutes} min` : "On time" });
   });
 
+  const joinRoom = () => withBookingLock(() => {
+    const now = Date.now();
+    const list = readStored<Consult[]>("mlk-consults", []);
+    const latest = list.find(item => item.id === c.id && item.lawyerId === c.lawyerId);
+    if (!latest || latest.meetingMode !== "video" || !inWindow(latest, now)) {
+      setScheduleError("Join during the agreed appointment window.");
+      return;
+    }
+    setScheduleError("");
+    if (!latest.video?.lawyerJoinedAt) setConsults(list.map(item => item.id !== c.id ? item : {
+      ...item, video: { ...item.video, proposedDelay: undefined, lawyerJoinedAt: now }
+    }));
+  });
   const complete = () => withBookingLock(() => {
     const latest = readStored<Consult[]>("mlk-consults", []).find((item) => item.id === c.id);
     if (!latest || !isConfirmed(latest)) return;
@@ -234,6 +247,10 @@ function Desk({ id, onBack }: { id: string; onBack: () => void }) {
     }
     if (latest.screeningVersion && latest.meetingMode === "video" && !latest.video?.startedAt) {
       setScheduleError("The demo room was not opened. The client can refund the booking.");
+      return;
+    }
+    if (latest.screeningVersion && latest.meetingMode === "video" && !bothJoined(latest)) {
+      setScheduleError("Both participants must join during the appointment.");
       return;
     }
     patch({ status: "done", completedAt: now, scheduleProposal: undefined });
@@ -282,10 +299,15 @@ function Desk({ id, onBack }: { id: string; onBack: () => void }) {
                 {offered && <span>{t("Video offered")} · {rm(c.fee + c.serviceFee)}</span>}
               </>}
           </div>}
-          {confirmed && c.meetingMode === "video" && <div className="flex items-center gap-2">
-            <span>{t("Video delay")}</span>
-            {[0, 5, 10, 15].map((minutes) => <button key={minutes} aria-pressed={delayMins === minutes} onClick={() => delayVideo(minutes)} className={`rounded-full border px-2 py-1 ${delayMins === minutes ? "border-accent bg-accent-soft" : "border-line"}`}>{minutes ? `+${minutes}m` : t("On time")}</button>)}
+          {confirmed && c.meetingMode === "video" && !c.video?.lawyerJoinedAt && !c.video?.startedAt && <div className="flex flex-wrap items-center gap-2">
+            <span>{t("Propose delay")}</span>
+            {[0, 5, 10, 15].map((minutes) => <button key={minutes} aria-pressed={(c.video?.proposedDelay ?? delayMins) === minutes} onClick={() => delayVideo(minutes)} className={`rounded-full border px-2 py-1 ${delayMins === minutes ? "border-accent bg-accent-soft" : "border-line"}`}>{minutes ? `+${minutes}m` : t("On time")}</button>)}
+            {c.video?.proposedDelay !== undefined && <span>{t("Awaiting client approval")}</span>}
           </div>}
+          {confirmed && c.meetingMode === "video" && <>
+            <button className={BTN2} onClick={joinRoom} disabled={!!c.video?.lawyerJoinedAt}>{t(c.video?.lawyerJoinedAt ? "Lawyer joined" : "Join demo room")}</button>
+            {c.video?.startedAt && <span>{t("Client joined")}</span>}
+          </>}
           {confirmed && c.scheduleProposal && <div className="flex flex-wrap gap-2">
             <span>{t("Client proposed")} · {appointmentLabel(c.scheduleProposal.at, locale)} · MYT</span>
             <button onClick={() => updateProposal(true)} className={BTN2}>{t("Confirm new time")}</button>

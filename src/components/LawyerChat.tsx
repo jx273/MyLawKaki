@@ -1,5 +1,7 @@
 "use client";
 
+import { pairedUser, flushPaired, pairedFile } from "@/lib/paired";
+import { decryptToBlob } from "@/lib/vault";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Calendar, Clock, EyeOff, MapPin, Mic, MicOff, PhoneOff, Shield, Star, UserPlus, Video, VideoOff } from "lucide-react";
 import { currentLawyer, type LawyerRec, useDirectory } from "@/lib/directory";
@@ -104,7 +106,7 @@ function Conversation({ consult, onChange, onBack, onFindOtherLawyer, lawyer: l 
 
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [consult.messages.length]);
 
-  const buildAndShare = () => {
+  const buildAndShare = async () => {
     if (!isConfirmed(consult) || !shareConsent || !docIds.length) return;
     const documents = library.filter((doc) => docIds.includes(doc.id));
     if (documents.length !== docIds.length || !user || currentLawyer(l.id)?.status !== "verified") return;
@@ -121,6 +123,17 @@ function Conversation({ consult, onChange, onBack, onFindOtherLawyer, lawyer: l 
       },
     };
     onChange({ ...consult, caseFile: file });
+    if (pairedUser()) {
+      if(!(await flushPaired())) return;
+      try {
+        for (const doc of documents) if(doc.enc)
+          await pairedFile(doc.enc.fileId,await decryptToBlob(doc.enc.fileId));
+      } catch {
+        onChange({...consult,caseFile:undefined});
+        window.alert("The file could not be shared. Check your connection and try again.");
+        return;
+      }
+    }
     setShareConsent(false);
     setSheet("view");
   };
@@ -231,7 +244,7 @@ function Conversation({ consult, onChange, onBack, onFindOtherLawyer, lawyer: l 
         meetingMode: undefined, slotHold: undefined, scheduleProposal: undefined,
         paidWith: returnToChat ? "pending" : latest.paidWith,
         payment: returnToChat ? undefined : refunded, caseFile: undefined,
-        video: latest.video ? { ...latest.video, startedAt: undefined, delayMinutes: 0, delayReason: undefined, flowAcceptedByUser: false, flowAcceptedByLawyer: false } : undefined,
+        video: latest.video ? { ...latest.video, startedAt: undefined, lawyerJoinedAt: undefined, proposedDelay: undefined, delayMinutes: 0, delayReason: undefined, flowAcceptedByUser: false, flowAcceptedByLawyer: false } : undefined,
       };
       const archive: Consult[] = returnToChat && refunded ? [{
         ...latest, id: crypto.randomUUID(), status: "withdrawn", payment: refunded, caseFile: undefined, messages: [],
@@ -268,10 +281,28 @@ function Conversation({ consult, onChange, onBack, onFindOtherLawyer, lawyer: l 
       setNow(time);
       setCallState("connected");
       if (!latest.video?.startedAt) {
-        setConsults(list.map((item) => item.id === latest.id ? { ...item, video: { ...item.video, startedAt: time } } : item));
+        setConsults(list.map((item) => item.id === latest.id ? { ...item, video: { ...item.video, proposedDelay: undefined, startedAt: time } } : item));
       }
     });
   };
+
+  const decideDelay = (approve: boolean) => withBookingLock(() => {
+    const list = readStored<Consult[]>("mlk-consults", []);
+    const latest = list.find(item => item.id === consult.id && item.client?.email === user?.email);
+    const minutes = latest?.video?.proposedDelay;
+    const time = Date.now();
+    if (!latest?.at || !isConfirmed(latest) || minutes === undefined || minutes !== consult.video?.proposedDelay ||
+        latest.at !== consult.at || (roomStartsAt(latest) ?? 0) <= time) return;
+    if (approve && (latest.at + minutes * 60000 <= time ||
+        !slotIsFree(list, latest.id, latest.lawyerId, latest.at, time, minutes))) {
+      setSlotError("The proposed time is no longer available.");
+      return;
+    }
+    setSlotError("");
+    setConsults(list.map(item => item.id !== latest.id ? item : { ...item,
+      video: { ...item.video, proposedDelay: undefined, delayMinutes: approve ? minutes : item.video?.delayMinutes },
+      scheduleProposal: approve ? undefined : item.scheduleProposal }));
+  });
 
   const proposeTime = () => {
     if (!paidVideo || starts === undefined || starts <= now || !selectedAt || !times.includes(selectedAt)) return;
@@ -337,7 +368,7 @@ function Conversation({ consult, onChange, onBack, onFindOtherLawyer, lawyer: l 
           {paidVideo && starts !== undefined && starts > now && <button onClick={() => { setNow(Date.now()); setSelectedAt(null); setSlotError(""); setSheet("schedule"); }} className="font-semibold underline">
             {t("Propose a new time")}
           </button>}
-          {((consult.screeningVersion && !isConfirmed(consult) && (isPending || needsApproach)) || (paidVideo && canCancelBooking(consult, now))) && <button onClick={withdraw} className="font-semibold underline">{t(!paidVideo ? "Withdraw request" : (starts ?? 0) <= now ? "Refund unopened demo session" : "Cancel video booking")}</button>}
+          {((consult.screeningVersion && !isConfirmed(consult) && (isPending || needsApproach)) || (paidVideo && canCancelBooking(consult, now))) && <button onClick={withdraw} className="font-semibold underline">{t(!paidVideo ? "Withdraw request" : (starts ?? 0) <= now ? (consult.video?.startedAt ? "Refund missed appointment" : "Refund unopened demo session") : "Cancel video booking")}</button>}
           {consult.status === "done" && consult.meetingMode === "video" && isFunded(consult) && <button onClick={() => setSheet("proof")} className="font-semibold underline">{t("View appointment record")}</button>}
           {(consult.status === "done" && !!consult.completedAt) && (
             <button onClick={() => setSheet("feedback")} className="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-0.5 font-semibold text-gold shadow-xs">
@@ -348,6 +379,16 @@ function Conversation({ consult, onChange, onBack, onFindOtherLawyer, lawyer: l 
         </div>
       </div>
 
+      {paidVideo && consult.at && starts && starts > now && consult.video?.proposedDelay !== undefined && (
+        <section className="border-b border-line bg-warn-soft px-4 py-3 text-sm">
+          <p>{t("Proposed start")} · {appointmentLabel(consult.at + consult.video.proposedDelay * 60000,locale)} MYT</p>
+          <div className="flex gap-4 py-1 font-semibold text-accent">
+            <button onClick={() => decideDelay(true)}>{t("Accept new start")}</button>
+            <button onClick={() => decideDelay(false)}>{t("Keep current time")}</button>
+          </div>
+          {slotError && <p role="alert">{t(slotError)}</p>}
+        </section>
+      )}
       {/* Mode Switcher when active */}
       {canChat && (
         <div className="flex items-center justify-center border-b border-line bg-surface px-4 py-2">
@@ -478,6 +519,7 @@ function Conversation({ consult, onChange, onBack, onFindOtherLawyer, lawyer: l 
             {/* Comfort & Flow acceptance check */}
             <div className="card space-y-2 rounded-2xl p-4 text-sm">
               <p>{t("Demo video room. Recording is disabled.")}</p>
+              {consult.video?.lawyerJoinedAt && <p>{t("Lawyer joined")} · {appointmentLabel(consult.video.lawyerJoinedAt, locale)}</p>}
               {consult.at && <p>{t("Room opens")} · {appointmentLabel(consult.at + delayMins * 60_000, locale)} · MYT</p>}
               <button onClick={() => setSheet("proof")} className="font-semibold text-accent">{t("View appointment record")}</button>
             </div>
@@ -641,6 +683,7 @@ function Conversation({ consult, onChange, onBack, onFindOtherLawyer, lawyer: l 
             <h2 className="font-display text-xl font-semibold">{t("Appointment record")}</h2>
             <p>{l.name} · {starts !== undefined ? appointmentLabel(starts, locale) : t("Time to be arranged")} · MYT</p>
             {consult.payment && <p className="text-sm">{t("Sandbox payment reference")} · {consult.payment.ref}</p>}
+            {consult.video?.lawyerJoinedAt && <p className="text-sm">{t("Lawyer joined")} · {appointmentLabel(consult.video.lawyerJoinedAt,locale)}</p>}
             {consult.video?.startedAt && <p className="text-sm">{t("Demo room opened")} · {appointmentLabel(consult.video.startedAt, locale)}</p>}
             <button onClick={() => setSheet(null)} className="rounded-xl border border-line px-4 py-2">{t("Close")}</button>
           </div>

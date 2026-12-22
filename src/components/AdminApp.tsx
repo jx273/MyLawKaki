@@ -219,7 +219,7 @@ export function AdminApp() {
           {tab === "updates" && <Updates />}
           {tab === "payments" && <AdminPayments />}
           {tab === "users" && <Accounts />}
-          {tab === "account" && <RoleAccount note="Administrator actions are saved in this browser." />}
+          {tab === "account" && <RoleAccount note="You are signed in as an administrator." />}
         </div>
         <div className="lg:hidden">{nav}</div>
       </div>

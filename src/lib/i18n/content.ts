@@ -1,5 +1,5 @@
 import type { Dict } from "./types";
-import { NOT_ADVICE_TEXT, REPLY_TEMPLATES } from "../assistant";
+import { extraReplies, NOT_ADVICE_TEXT, REPLY_TEMPLATES } from "../assistant";
 
 const d: Dict = {};
 const add = (en: string, ms: string, zh: string) => { d[en] = { ms, zh }; };
@@ -9,6 +9,9 @@ const NA = {
   ms: "Ini ialah maklumat umum, bukan nasihat guaman. Untuk situasi anda sendiri, sila pertimbangkan untuk berunding dengan peguam yang bertauliah.",
   zh: "这只是一般信息，并非法律意见。针对您自己的情况，建议咨询合格的律师。",
 };
+for (const [en,ms,zh] of extraReplies) {
+  add(en+"\n\n"+NOT_ADVICE_TEXT, ms+"\n\n"+NA.ms, zh+"\n\n"+NA.zh);
+}
 const EMP = { ms: "majikan anda", zh: "你的雇主" };
 
 type R = { ms: string; zh: string };

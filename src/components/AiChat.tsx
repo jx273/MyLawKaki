@@ -81,7 +81,7 @@ export function AiChat({
       text: maskedMessages.current.get(message.id) ?? maskText(message.text, pii.current).masked,
     }));
     const title = saved.find((m) => m.role === "user")?.text.slice(0, 60) ?? "Chat";
-    setChats((prev) => [{ id: chatId, title, updated: Date.now(), messages: saved }, ...prev.filter((c) => c.id !== chatId)].slice(0, 30));
+    setChats((prev) => [{ id: chatId, title, persona, updated: Date.now(), messages: saved }, ...prev.filter((c) => c.id !== chatId)].slice(0, 30));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, user]);
 
@@ -119,7 +119,7 @@ export function AiChat({
     abort.current = ctrl;
     let acc = "";
     try {
-      for await (const ev of streamAnswer(masked, ctrl.signal)) {
+      for await (const ev of streamAnswer(masked, ctrl.signal, persona, messages.filter(m => m.role === "user").map(m => maskedMessages.current.get(m.id) ?? m.text))) {
         if (ev.type === "text") {
           acc += ev.text;
           maskedMessages.current.set(botId, acc);
@@ -133,7 +133,7 @@ export function AiChat({
       setMessages((m) => m.map((x) => (x.id === botId ? { ...x, streaming: false } : x)));
       setBusy(false);
     }
-  }, [left, used, openPlans, setUsage, user, limit]);
+  }, [left, used, openPlans, setUsage, user, limit, persona, messages]);
 
   const empty = messages.length === 0;
 
@@ -214,7 +214,7 @@ export function AiChat({
       )}
 
       <Composer value={input} onChange={setInput} onSend={() => send(input)} onStop={() => abort.current?.abort()} busy={busy} />
-      {hist && <HistoryPanel mode="ai" onClose={() => setHist(false)} onOpenChat={(c) => { abort.current?.abort(); setMessages(c.messages); setChatId(c.id); pii.current = createSession(); }} />}
+      {hist && <HistoryPanel mode="ai" onClose={() => setHist(false)} onOpenChat={(c) => { abort.current?.abort(); setPersona(c.persona ?? "employee"); setMessages(c.messages); setChatId(c.id); pii.current = createSession(); }} />}
       {sources && <SourcesSheet sources={sources} onClose={() => setSources(null)} />}
     </div>
   );

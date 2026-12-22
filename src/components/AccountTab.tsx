@@ -1,5 +1,6 @@
 "use client";
 
+import { pairedUser } from "@/lib/paired";
 import { useState } from "react";
 import { Bell, ChevronRight, CreditCard, Languages, Lock, LogOut, Moon, RotateCcw, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -126,6 +127,7 @@ export function AccountTab({ initialView = "main", onViewChange }: { initialView
               <li className="flex gap-2"><Lock size={15} className="mt-0.5 shrink-0 text-gold" />{t("Personal details in your AI questions are hidden before they reach the AI.")}</li>
               <li className="flex gap-2"><Lock size={15} className="mt-0.5 shrink-0 text-gold" />{t(encrypted === 1 ? "Files you upload are encrypted in your browser ({n} encrypted file now). Only the lawyer you choose can see them." : "Files you upload are encrypted in your browser ({n} encrypted files now). Only the lawyer you choose can see them.", { n: encrypted })}</li>
             </ul>
+            {pairedUser() ? <p className="mt-3">Paired demonstration · Use sample data only.</p> : <>
             {!confirm ? (
               <button onClick={() => setConfirm(true)} className="mt-4 flex items-center gap-2 text-sm font-medium text-bad"><Trash2 size={15} />{t("Erase my data on this device")}</button>
             ) : (
@@ -134,7 +136,7 @@ export function AccountTab({ initialView = "main", onViewChange }: { initialView
                 <div className="mt-3 flex gap-2"><button onClick={erase} className="rounded-lg bg-bad px-3 py-2 text-sm font-semibold text-bg">{t("Erase everything")}</button><button onClick={() => setConfirm(false)} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium">{t("Cancel")}</button></div>
               </div>
             )}
-            <button onClick={resetDemo} className="mt-3 flex items-center gap-2 text-sm font-medium text-accent"><RotateCcw size={15} />{t("Reset demo data (for testing)")}</button>
+            <button onClick={resetDemo} className="mt-3 flex items-center gap-2 text-sm font-medium text-accent"><RotateCcw size={15} />{t("Reset demo data (for testing)")}</button></>}
           </section>
 
           {user && <button onClick={signOut} className="flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface py-3 text-sm font-medium hover:border-accent"><LogOut size={16} />{t("Sign out")}</button>}

@@ -1,5 +1,6 @@
 "use client";
 
+import { pairedUser, pairedWrite, pairedRead } from "./paired";
 import { isFunded } from "./appointments";
 import { useAuth } from "./auth";
 import { useStored, type Consult } from "./store";
@@ -44,6 +45,11 @@ export function useMethods() {
 
 export function addInvoice(i: Omit<Invoice, "id">) {
   try {
+    if(pairedUser()){
+      pairedWrite("mlk-invoices",[{ ...i,id:crypto.randomUUID() },...((pairedRead("mlk-invoices")??[]) as Invoice[])]);
+      window.dispatchEvent(new Event("mlk:mlk-invoices"));
+      return;
+    }
     const list: Invoice[] = JSON.parse(localStorage.getItem("mlk-invoices") ?? "[]");
     localStorage.setItem("mlk-invoices", JSON.stringify([{ ...i, id: `inv${Date.now()}` }, ...list]));
     window.dispatchEvent(new Event("mlk:mlk-invoices"));

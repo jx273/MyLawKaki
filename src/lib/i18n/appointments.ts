@@ -1,6 +1,17 @@
 import type { Dict } from "./types";
 
 const rows: [string, string, string][] = [
+  ["Propose delay","Cadangkan kelewatan","提议延迟"],
+  ["Proposed start","Cadangan masa mula","建议开始时间"],
+  ["Video timing proposal","Cadangan masa video","视频时间提议"],
+  ["Awaiting client approval","Menunggu persetujuan klien","等待客户同意"],
+  ["Accept new start","Terima masa baharu","同意新时间"],
+  ["Join demo room","Sertai bilik demo","进入模拟视频室"],
+  ["Client joined","Klien telah masuk","客户已进入"],
+  ["Lawyer joined","Peguam telah masuk","律师已进入"],
+  ["Join during the agreed appointment window.","Masuk semasa tempoh janji temu.","请在约定时段内进入。"],
+  ["Both participants must join during the appointment.","Kedua-dua pihak perlu masuk semasa janji temu.","双方均须在预约时段内进入。"],
+  ["Refund missed appointment","Bayaran balik untuk janji temu terlepas","申请缺席退款"],
   ["Document library", "Pustaka dokumen", "文档库"],
   ["{n} selected", "{n} dipilih", "已选 {n} 份"],
   ["Chat is free. A video consultation does not appoint the lawyer to represent you.", "Sembang adalah percuma. Konsultasi video tidak melantik peguam sebagai wakil anda.", "文字沟通免费。预约视频咨询不代表正式委托律师代理。"],
